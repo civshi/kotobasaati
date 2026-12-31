@@ -225,6 +225,55 @@
         color: #94a3b8 !important;
         text-shadow: none !important;
         }
+
+        /* 検索履歴 */
+        .history-box {
+            margin: 14px 0 16px;
+            padding: 12px;
+            background: var(--card-background);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+        }
+        .history-heading {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .history-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+        .history-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 4px;
+            border-top: 1px solid var(--border-color);
+        }
+        .history-load {
+            flex: 1;
+            min-width: 0;
+            text-align: left;
+            color: var(--text-color);
+            background: transparent;
+            border: 0;
+            padding: 4px;
+            font-size: 0.85rem;
+            cursor: pointer;
+        }
+        .history-time {
+            color: var(--text-muted);
+            font-size: 0.7rem;
+            white-space: nowrap;
+        }
+        .history-empty {
+            color: var(--text-muted);
+            font-size: 0.8rem;
+            padding: 6px 2px;
+        }
     </style>
 </head>
 <body>
@@ -266,6 +315,16 @@
 　　<div class="hand-input-row" style="display: flex; flex-direction: column; gap: 6px; background: #0f172a; padding: 10px; border-radius: 10px; border: 1px solid var(--border-color);">
             <label style="font-size: 0.8rem; font-weight: bold; color: var(--text-muted);">手持ちの文字（例: あいかうお）</label>
             <input type="text" id="hand-characters" placeholder="手札の文字を続けて入力" style="width: 100%; padding: 8px; border-radius: 6px; background: #1e293b; color: #fff; border: 1px solid var(--border-color); font-size: 0.9rem; outline: none; box-sizing: border-box;">
+    </div>
+
+    <div class="history-box">
+        <div class="history-heading">
+            <label>検索履歴（直近5件）</label>
+            <button type="button" class="clear-btn" id="clear-history-btn">履歴を消去</button>
+        </div>
+        <ul class="history-list" id="search-history-list">
+            <li class="history-empty">まだ検索履歴はありません</li>
+        </ul>
     </div>
 
     <!-- 左右2つの別枠リストエリア -->
@@ -344,6 +403,109 @@ let kotodamanWords = [];
     const clearBtn = document.getElementById('clear-btn');
     const wallOptions = document.getElementById('wall-options');
 
+    // 直近5件の検索履歴（localStorageに保存）
+    const HISTORY_KEY = 'koto_search_history';
+    const historyList = document.getElementById('search-history-list');
+    const clearHistoryBtn = document.getElementById('clear-history-btn');
+    let historyTimer = null;
+
+    function getCurrentSearchState() {
+        return {
+            board: inputs.map(input => input.value.trim()),
+            wall: wallPosition,
+            hand: document.getElementById('hand-characters')?.value.trim() || ''
+        };
+    }
+
+    function loadSearchHistory() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+            return Array.isArray(saved) ? saved.slice(0, 5) : [];
+        } catch (error) {
+            return [];
+        }
+    }
+
+    function renderSearchHistory() {
+        if (!historyList) return;
+        const history = loadSearchHistory();
+        historyList.innerHTML = '';
+
+        if (history.length === 0) {
+            historyList.innerHTML = '<li class="history-empty">まだ検索履歴はありません</li>';
+            return;
+        }
+
+        history.forEach((item, index) => {
+            const li = document.createElement('li');
+            li.className = 'history-item';
+
+            const loadButton = document.createElement('button');
+            loadButton.type = 'button';
+            loadButton.className = 'history-load';
+            const boardText = (item.board || []).map((ch, i) => ch || '・').join('');
+            const handText = item.hand ? ` / 手札:${item.hand}` : '';
+            loadButton.textContent = `${index + 1}. ${boardText} / 壁:${item.wall === 0 ? 'なし' : item.wall}${handText}`;
+            loadButton.addEventListener('click', () => {
+                inputs.forEach((input, i) => input.value = item.board?.[i] || '');
+                wallPosition = Number(item.wall) || 0;
+                const handInput = document.getElementById('hand-characters');
+                if (handInput) handInput.value = item.hand || '';
+
+                if (wallOptions) {
+                    wallOptions.querySelectorAll('.wall-btn').forEach(button => {
+                        button.classList.toggle('active', Number(button.dataset.wall) === wallPosition);
+                    });
+                }
+                searchWords();
+            });
+
+            const time = document.createElement('span');
+            time.className = 'history-time';
+            time.textContent = item.time || '';
+
+            li.appendChild(loadButton);
+            li.appendChild(time);
+            historyList.appendChild(li);
+        });
+    }
+
+    function saveSearchHistory() {
+        const state = getCurrentSearchState();
+        if (state.board.every(char => char === '') && !state.hand) return;
+
+        const history = loadSearchHistory();
+        const key = JSON.stringify([state.board, state.wall, state.hand]);
+
+        // 同じ条件が続けて保存された場合は重複させず、最新扱いにする
+        const filtered = history.filter(item =>
+            JSON.stringify([item.board, item.wall, item.hand || '']) !== key
+        );
+
+        const now = new Date();
+        const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        filtered.unshift({ ...state, time });
+        try {
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(filtered.slice(0, 5)));
+        } catch (error) {
+            console.warn('検索履歴を保存できませんでした', error);
+        }
+        renderSearchHistory();
+    }
+
+    function scheduleHistorySave() {
+        if (historyTimer) clearTimeout(historyTimer);
+        historyTimer = setTimeout(saveSearchHistory, 15000);
+    }
+
+    if (clearHistoryBtn) {
+        clearHistoryBtn.addEventListener('click', () => {
+            localStorage.removeItem(HISTORY_KEY);
+            renderSearchHistory();
+        });
+    }
+    renderSearchHistory();
+
     function initApp() {
         localStorage.removeItem("koto_words_cache");
         const matchedWords = rawStringData.match(/[ぁ-んァ-ヶーa-zA-Z0-9]+/g);
@@ -353,7 +515,7 @@ let kotodamanWords = [];
     }
 
     // 🔍 左右別枠・同時検索ロジック（壁文字共有版）
-    function searchWords() {
+    function performSearchWords() {
         const rawPattern = inputs.map(input => input.value.trim());
 
         // 壁の状態に合わせてコンテナの見た目とタイトルを動的に切り替える
@@ -398,6 +560,11 @@ let kotodamanWords = [];
         // 3. それぞれの枠に別々に描画する
         renderResults(leftFiltered.slice(0, 100), 'left', leftFiltered.length);
         renderResults(rightFiltered.slice(0, 100), 'right', rightFiltered.length);
+    }
+
+    function searchWords() {
+        performSearchWords();
+        scheduleHistorySave();
     }
 
     function getMatchingWordsForArea(rawPattern, startIndex, endIndex) {
