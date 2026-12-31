@@ -407,8 +407,6 @@ let kotodamanWords = [];
     const HISTORY_KEY = 'koto_search_history';
     const historyList = document.getElementById('search-history-list');
     const clearHistoryBtn = document.getElementById('clear-history-btn');
-    let historyTimer = null;
-
     function getCurrentSearchState() {
         return {
             board: inputs.map(input => input.value.trim()),
@@ -493,9 +491,12 @@ let kotodamanWords = [];
         renderSearchHistory();
     }
 
-    function scheduleHistorySave() {
-        if (historyTimer) clearTimeout(historyTimer);
-        historyTimer = setTimeout(saveSearchHistory, 15000);
+    // 盤面に3文字以上入力された時点で、待ち時間なしで履歴を保存する
+    function saveHistoryWhenReady() {
+        const enteredCount = inputs.filter(input => input.value.trim() !== '').length;
+        if (enteredCount === 3) {
+            saveSearchHistory();
+        }
     }
 
     if (clearHistoryBtn) {
@@ -564,7 +565,7 @@ let kotodamanWords = [];
 
     function searchWords() {
         performSearchWords();
-        scheduleHistorySave();
+        saveHistoryWhenReady();
     }
 
     function getMatchingWordsForArea(rawPattern, startIndex, endIndex) {
